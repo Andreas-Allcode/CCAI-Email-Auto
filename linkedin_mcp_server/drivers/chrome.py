@@ -67,26 +67,33 @@ def create_chrome_options(config) -> Options:
     if config.chrome.headless:
         chrome_options.add_argument("--headless=new")
 
-    # Add essential options for stability
+    # Add stealth options to avoid detection
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
     chrome_options.add_argument("--disable-gpu")
     chrome_options.add_argument("--window-size=1920,1080")
+    chrome_options.add_argument("--disable-blink-features=AutomationControlled")
+    chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
+    chrome_options.add_experimental_option('useAutomationExtension', False)
+    chrome_options.add_argument("--disable-web-security")
+    chrome_options.add_argument("--allow-running-insecure-content")
+    chrome_options.add_argument("--disable-features=VizDisplayCompositor")
     chrome_options.add_argument("--disable-extensions")
-    chrome_options.add_argument("--disable-background-timer-throttling")
-    chrome_options.add_argument("--disable-background-networking")
-    chrome_options.add_argument("--disable-default-apps")
-    chrome_options.add_argument("--disable-sync")
-    chrome_options.add_argument("--metrics-recording-only")
     chrome_options.add_argument("--no-default-browser-check")
     chrome_options.add_argument("--no-first-run")
-    chrome_options.add_argument("--disable-features=TranslateUI,BlinkGenPropertyTrees")
-    chrome_options.add_argument("--aggressive-cache-discard")
-    chrome_options.add_argument("--disable-ipc-flooding-protection")
+    chrome_options.add_argument("--disable-default-apps")
 
     # Set user agent (configurable with platform-specific default)
     user_agent = config.chrome.user_agent or get_default_user_agent()
     chrome_options.add_argument(f"--user-agent={user_agent}")
+    
+    # Add stealth preferences
+    prefs = {
+        "profile.default_content_setting_values.notifications": 2,
+        "profile.default_content_settings.popups": 0,
+        "profile.managed_default_content_settings.images": 2
+    }
+    chrome_options.add_experimental_option("prefs", prefs)
 
     # Add any custom browser arguments from config
     for arg in config.chrome.browser_args:
@@ -197,7 +204,7 @@ def create_chrome_driver() -> webdriver.Chrome:
 
 def login_with_cookie(driver: webdriver.Chrome, cookie: str) -> bool:
     """
-    Log in to LinkedIn using session cookie.
+    Log in to LinkedIn using session cookie with manual injection.
 
     Args:
         driver: Chrome WebDriver instance
@@ -209,106 +216,42 @@ def login_with_cookie(driver: webdriver.Chrome, cookie: str) -> bool:
     import time
 
     try:
-        from linkedin_scraper import actions  # type: ignore
-        from selenium.common.exceptions import TimeoutException
-
-        logger.info("Attempting cookie authentication...")
-
-        # Set longer timeout to handle slow LinkedIn loading
-        # Invalid cookies cause indefinite loading, so timeout is our detection mechanism
-        driver.set_page_load_timeout(45)
-
-        # Attempt login
-        retry_count = 0
-        max_retries = 1
-
-        while retry_count <= max_retries:
-            try:
-                actions.login(driver, cookie=cookie)
-                # If we reach here without timeout, login attempt completed
-                break
-            except TimeoutException:
-                # Timeout indicates invalid cookie (page loads forever)
-                logger.warning(
-                    "Cookie authentication failed - page load timeout (likely invalid cookie)"
-                )
-                return False
-            except Exception as e:
-                # Handle InvalidCredentialsError from linkedin-scraper
-                # This library sometimes incorrectly reports failure even when login succeeds
-                if "InvalidCredentialsError" in str(
-                    type(e)
-                ) or "Cookie login failed" in str(e):
-                    logger.info(
-                        "LinkedIn-scraper reported InvalidCredentialsError - verifying actual authentication status..."
-                    )
-                    # Give LinkedIn time to complete redirect
-                    time.sleep(2)
-                    break
-                else:
-                    logger.warning(f"Login attempt failed: {e}")
-                    if retry_count < max_retries:
-                        retry_count += 1
-                        logger.info(
-                            f"Retrying authentication (attempt {retry_count + 1}/{max_retries + 1})"
-                        )
-                        time.sleep(2)
-                        continue
-                    else:
-                        return False
-
-        # Check authentication status by examining the current URL
-        try:
-            current_url = driver.current_url
-
-            # Check if we're on login page (authentication failed)
-            if "login" in current_url or "uas/login" in current_url:
-                logger.warning(
-                    "Cookie authentication failed - redirected to login page"
-                )
-                return False
-
-            # Check if we're on authenticated pages (authentication succeeded)
-            elif any(
-                indicator in current_url
-                for indicator in ["feed", "mynetwork", "linkedin.com/in/", "/feed/"]
-            ):
-                logger.info("Cookie authentication successful")
-                return True
-
-            # Unexpected page - wait briefly and check again
-            else:
-                logger.info(
-                    "Unexpected page after login, checking authentication status..."
-                )
-                time.sleep(2)
-
-                final_url = driver.current_url
-                if "login" in final_url or "uas/login" in final_url:
-                    logger.warning("Cookie authentication failed - ended on login page")
-                    return False
-                elif any(
-                    indicator in final_url
-                    for indicator in ["feed", "mynetwork", "linkedin.com/in/", "/feed/"]
-                ):
-                    logger.info("Cookie authentication successful after verification")
-                    return True
-                else:
-                    logger.warning(
-                        f"Cookie authentication uncertain - unexpected final page: {final_url}"
-                    )
-                    return False
-
-        except Exception as e:
-            logger.error(f"Error checking authentication status: {e}")
+        logger.info("Attempting manual cookie authentication...")
+        
+        # Extract cookie value (remove li_at= prefix if present)
+        cookie_value = cookie.replace("li_at=", "")
+        
+        # Go to LinkedIn first
+        driver.get("https://www.linkedin.com")
+        time.sleep(2)
+        
+        # Manually add cookie
+        driver.add_cookie({
+            'name': 'li_at',
+            'value': cookie_value,
+            'domain': '.linkedin.com'
+        })
+        
+        # Navigate to feed to test authentication
+        driver.get("https://www.linkedin.com/feed/")
+        time.sleep(3)
+        
+        # Check if authentication worked
+        current_url = driver.current_url
+        
+        if "feed" in current_url:
+            logger.info("Manual cookie authentication successful")
+            return True
+        elif "login" in current_url or "uas/login" in current_url:
+            logger.warning("Manual cookie authentication failed - redirected to login")
             return False
-
+        else:
+            logger.warning(f"Unexpected page after cookie auth: {current_url}")
+            return False
+            
     except Exception as e:
-        logger.error(f"Cookie authentication failed with error: {e}")
+        logger.error(f"Manual cookie authentication failed: {e}")
         return False
-    finally:
-        # Restore normal timeout
-        driver.set_page_load_timeout(60)
 
 
 def login_to_linkedin(driver: webdriver.Chrome, authentication: str) -> None:

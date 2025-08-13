@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Generate AI outbound emails using Firefox LinkedIn scraping + Bedrock Nova."""
+
+import asyncio
+import json
+import csv
+import time
+from selenium import webdriver
+from selenium.webdriver.firefox.options import Options
+from selenium.webdriver.common.by import By
+from ai_email_generator import AIEmailGenerator
+
+
+def scrape_linkedin_firefox(driver, linkedin_url):
+    """Scrape LinkedIn profile using Firefox."""
+
+    print(f"🔍 Scraping: {linkedin_url}")
+    driver.get(linkedin_url)
+    time.sleep(5)
+
+    profile_data = {}
+
+    # Get name
+    try:
+        h1_elements = driver.find_elements(By.TAG_NAME, "h1")
+        for h1 in h1_elements:
+            text = h1.text.strip()
+            if text and len(text) > 2 and text != "LinkedIn":
+                profile_data["name"] = text
+                break
+    except Exception:
+        profile_data["name"] = "Name not found"
+
+    # Get headline/title
+    try:
+        all_elements = driver.find_elements(By.XPATH, "//*[contains(text(), ' at ')]")
+
+        for elem in all_elements:
+            try:
+                text = elem.text.strip()
+                if (
+                    " at " in text
+                    and len(text) < 100
+                    and len(text) > 10
+                    and "Someone at" not in text
+                    and "View" not in text
+                ):
+                    profile_data["job_title"] = text
+                    break
+            except Exception:
+                continue
+
+        if "job_title" not in profile_data:
+            profile_data["job_title"] = "Title not found"
+
+    except Exception:
+        profile_data["job_title"] = "Title not found"
+
+    # Extract company
+    try:
+        title = profile_data.get("job_title", "")
+        if " at " in title:
+            profile_data["company"] = title.split(" at ")[-1].strip()
+        elif " @ " in title:
+            profile_data["company"] = title.split(" @ ")[-1].strip()
+        else:
+            profile_data["company"] = "Company not found"
+    except Exception:
+        profile_data["company"] = "Company not found"
+
+    profile_data["about"] = (
+        f"Professional at {profile_data.get('company', 'their company')}"
+    )
+
+    return profile_data
+
+
+async def generate_outbound_emails(csv_file, limit=None):
+    """Generate AI outbound emails from CSV using Firefox + Bedrock Nova."""
+
+    print("🦊 Firefox LinkedIn + Bedrock Nova Email Generator")
+    print("=" * 60)
+
+    # Read CSV file with encoding handling
+    contacts = []
+    try:
+        # Try different encodings
+        encodings = ["utf-8", "latin-1", "cp1252", "iso-8859-1"]
+
+        for encoding in encodings:
+            try:
+                with open(csv_file, "r", encoding=encoding) as f:
+                    reader = csv.DictReader(f)
+                    contacts = list(reader)
+                    print(f"✅ Successfully read CSV with {encoding} encoding")
+                    break
+            except UnicodeDecodeError:
+                continue
+
+        if not contacts:
+            raise Exception("Could not read CSV with any encoding")
+
+        if limit:
+            contacts = contacts[:limit]
+
+        print(f"📊 Loaded {len(contacts)} contacts from {csv_file}")
+
+    except Exception as e:
+        print(f"❌ Error reading CSV: {e}")
+        return
+
+    # Start Firefox
+    try:
+        print("🦊 Starting Firefox...")
+        options = Options()
+        driver = webdriver.Firefox(options=options)
+
+        print("🔐 Please log in to LinkedIn in Firefox...")
+        driver.get("https://www.linkedin.com")
+        input("Press Enter after logging in...")
+
+        ai_generator = AIEmailGenerator()
+        results = []
+
+        for i, contact in enumerate(contacts, 1):
+            print(
+                f"\n📤 Contact {i}/{len(contacts)}: {contact.get('First Name', 'Unknown')}"
+            )
+
+            try:
+                # Get LinkedIn URL from CSV
+                linkedin_url = contact.get("Person Linkedin Url", "").strip()
+                if not linkedin_url:
+                    print("❌ No LinkedIn URL found in CSV")
+                    continue
+
+                # Scrape LinkedIn profile
+                profile_data = scrape_linkedin_firefox(driver, linkedin_url)
+                print(
+                    f"✅ Scraped: {profile_data.get('name')} at {profile_data.get('company')}"
+                )
+
+                # Generate AI email
+                print("🤖 Generating Bedrock Nova email...")
+                profile_info = ai_generator.format_profile_for_ai(profile_data, contact)
+                first_name = contact.get(
+                    "First Name", profile_data.get("name", "Friend").split()[0]
+                )
+                ai_email = await ai_generator.generate_ai_email(
+                    profile_info, first_name
+                )
+
+                # Store result
+                result = {
+                    "contact_info": {
+                        "name": f"{contact.get('First Name', '')} {contact.get('Last Name', '')}".strip(),
+                        "email": contact.get("Email", ""),
+                        "company": profile_data.get(
+                            "company", contact.get("Company", "")
+                        ),
+                        "title": profile_data.get(
+                            "job_title", contact.get("Title", "")
+                        ),
+                        "linkedin_url": linkedin_url,
+                    },
+                    "ai_generated_email": ai_email,
+                    "profile_data": profile_data,
+                }
+
+                results.append(result)
+                print(f"✅ Generated email for {result['contact_info']['name']}")
+
+            except Exception as e:
+                print(f"❌ Error processing contact: {e}")
+
+            # Delay between contacts
+            if i < len(contacts):
+                print("⏳ Waiting 3 seconds...")
+                await asyncio.sleep(3)
+
+        # Save results
+        output_file = "ai_gmail_outbound_results.json"
+        with open(output_file, "w") as f:
+            json.dump(results, f, indent=2)
+
+        print("\n🎉 Email generation completed!")
+        print(f"✅ Generated {len(results)} emails")
+        print(f"💾 Saved to: {output_file}")
+        print("📧 Run: python send_outbound_emails.py to send them")
+
+        input("Press Enter to close Firefox...")
+        driver.quit()
+
+    except Exception as e:
+        print(f"❌ Error: {e}")
+
+
+if __name__ == "__main__":
+    import sys
+
+    if len(sys.argv) < 2:
+        print("Usage: python generate_outbound_firefox.py <csv_file> [limit]")
+        print("Example: python generate_outbound_firefox.py contacts.csv 10")
+        sys.exit(1)
+
+    csv_file = sys.argv[1]
+    limit = int(sys.argv[2]) if len(sys.argv) > 2 else None
+
+    asyncio.run(generate_outbound_emails(csv_file, limit))

@@ -1,34 +1,42 @@
-# Environment variables and secrets
-.env
-.env.local
-.env.production
-.env.staging
-*.env
+# Test and debug files (keep send_test_emails.py)
+*test*.py
+!send_test_emails.py
+*debug*.py
+*manual*.py
+*simple*.py
+*working*.py
+*check*.py
+*force*.py
+*visible*.py
 
-# API Keys and credentials
-*api_key*
-*secret*
-*token*
-*credential*
-
-# CSV files (may contain personal data)
+# Cache and temporary files
+cache_*.json
+ai_gmail_outbound_results.json
 *.csv
 
-# Cache files
-cache_*.json
-*cache*
+# Browser and LinkedIn MCP (not needed for Firefox approach)
+linkedin_mcp_server/
+*.egg-info/
 
-# Personal data and results
-*results.json
-*outbound_results*
-*contacts*
-*personal*
+# Additional cleanup files
+*ai_gmail_outbound*.py
+*send_ai_gmail*.py
+batch_outbound.py
+enhanced_gmail_outbound.py
+gmail_outbound.py
+run_*.py
+outbound_example.py
+
+# Environment and secrets
+.env
+*.key
+*.pem
 
 # Python
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
+*.pyc
+*.pyo
+*.pyd
 .Python
 build/
 develop-eggs/
@@ -42,46 +50,21 @@ parts/
 sdist/
 var/
 wheels/
-share/python-wheels/
 *.egg-info/
 .installed.cfg
 *.egg
-MANIFEST
 
 # Virtual environments
-.venv/
 venv/
-ENV/
 env/
+ENV/
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
-*~
 
 # OS
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
-
-# Logs
-*.log
-logs/
-
-# Test files
-test_*.py
-debug_*.py
-
-# Email templates with personal info
-*template*.html
-*email*.html
-
-# Backup files
-*.bak
-*.backup
