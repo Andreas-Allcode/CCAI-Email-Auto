@@ -5,11 +5,16 @@ description = "MCP server for LinkedIn profile, company, and job scraping with C
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "aiohttp>=3.12.13",
+    "boto3>=1.40.5",
     "fastmcp>=2.10.1",
     "inquirer>=3.4.0",
     "keyring>=25.6.0",
     "linkedin-scraper",
+    "openai>=1.99.3",
     "pyperclip>=1.9.0",
+    "python-dotenv>=1.1.1",
+    "pytz>=2025.2",
 ]
 
 [project.scripts]
