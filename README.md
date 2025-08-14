@@ -71,7 +71,6 @@ python send_outbound_emails.py
 - Shows delivery confirmation
 
 ## CSV Format
-
 Your CSV must have these columns:
 - `First Name` - Contact first name
 - `Last Name` - Contact last name

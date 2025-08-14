@@ -10,6 +10,7 @@ from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.common.by import By
 from ai_email_generator import AIEmailGenerator
+from ccai_contacts import CCAIContactsFetcher
 
 
 def scrape_linkedin_firefox(driver, linkedin_url):
@@ -76,21 +77,23 @@ def scrape_linkedin_firefox(driver, linkedin_url):
     return profile_data
 
 
-async def generate_outbound_emails(csv_file, min_successful=3):
-    """Generate AI outbound emails from CSV using Firefox + Bedrock Nova."""
-
-    print("🦊 Firefox LinkedIn + Bedrock Nova Email Generator")
-    print("=" * 60)
-
-    # Read CSV file with encoding handling
-    contacts = []
-    try:
-        # Try different encodings
+def load_contacts(source):
+    """Load contacts from CSV file or CCAI."""
+    if source.lower() == "ccai":
+        print("📡 Fetching contacts from CCAI...")
+        fetcher = CCAIContactsFetcher()
+        contacts = fetcher.get_contacts()
+        if not contacts:
+            raise Exception("No contacts found in CCAI")
+        return contacts
+    else:
+        # Load from CSV file
+        contacts = []
         encodings = ["utf-8", "latin-1", "cp1252", "iso-8859-1"]
 
         for encoding in encodings:
             try:
-                with open(csv_file, "r", encoding=encoding) as f:
+                with open(source, "r", encoding=encoding) as f:
                     reader = csv.DictReader(f)
                     contacts = list(reader)
                     print(f"✅ Successfully read CSV with {encoding} encoding")
@@ -100,14 +103,26 @@ async def generate_outbound_emails(csv_file, min_successful=3):
 
         if not contacts:
             raise Exception("Could not read CSV with any encoding")
+        return contacts
+
+
+async def generate_outbound_emails(source, min_successful=3):
+    """Generate AI outbound emails from CSV or CCAI using Firefox + Bedrock Nova."""
+
+    print("🦊 Firefox LinkedIn + Bedrock Nova Email Generator")
+    print("=" * 60)
+
+    # Load contacts
+    try:
+        contacts = load_contacts(source)
 
         # Shuffle contacts to get random selection
         random.shuffle(contacts)
-        print(f"📊 Loaded {len(contacts)} contacts from {csv_file}")
+        print(f"📊 Loaded {len(contacts)} contacts from {source}")
         print(f"🎯 Target: Find at least {min_successful} successful LinkedIn profiles")
 
     except Exception as e:
-        print(f"❌ Error reading CSV: {e}")
+        print(f"❌ Error loading contacts: {e}")
         return
 
     # Start Firefox
@@ -131,27 +146,38 @@ async def generate_outbound_emails(csv_file, min_successful=3):
             )
 
             try:
-                # Get LinkedIn URL from CSV
+                # Get LinkedIn URL from contact
                 linkedin_url = contact.get("Person Linkedin Url", "").strip()
                 if not linkedin_url:
-                    print("❌ No LinkedIn URL found in CSV")
-                    continue
+                    print("❌ No LinkedIn URL found, skipping LinkedIn scraping")
+                    # Generate email without LinkedIn data
+                    profile_data = {
+                        "name": f"{contact.get('First Name', '')} {contact.get('Last Name', '')}".strip(),
+                        "company": contact.get("Company", "their company"),
+                        "job_title": contact.get("Title", "Professional"),
+                        "about": f"Professional at {contact.get('Company', 'their company')}",
+                    }
+                else:
+                    # Scrape LinkedIn profile
+                    profile_data = scrape_linkedin_firefox(driver, linkedin_url)
 
-                # Scrape LinkedIn profile
-                profile_data = scrape_linkedin_firefox(driver, linkedin_url)
-
-                # Check if scraping was successful (not just fallback data)
-                if (
-                    profile_data.get("name") == "Name not found"
-                    or profile_data.get("company") == "Company not found"
-                    or profile_data.get("job_title") == "Title not found"
-                ):
-                    print("⚠️ LinkedIn scraping failed, skipping...")
-                    continue
-
-                print(
-                    f"✅ Scraped: {profile_data.get('name')} at {profile_data.get('company')}"
-                )
+                    # Check if scraping was successful
+                    if (
+                        profile_data.get("name") == "Name not found"
+                        or profile_data.get("company") == "Company not found"
+                        or profile_data.get("job_title") == "Title not found"
+                    ):
+                        print("⚠️ LinkedIn scraping failed, using contact data")
+                        profile_data = {
+                            "name": f"{contact.get('First Name', '')} {contact.get('Last Name', '')}".strip(),
+                            "company": contact.get("Company", "their company"),
+                            "job_title": contact.get("Title", "Professional"),
+                            "about": f"Professional at {contact.get('Company', 'their company')}",
+                        }
+                    else:
+                        print(
+                            f"✅ Scraped: {profile_data.get('name')} at {profile_data.get('company')}"
+                        )
 
                 # Generate AI email
                 print("🤖 Generating Bedrock Nova email...")
@@ -225,11 +251,13 @@ if __name__ == "__main__":
     import sys
 
     if len(sys.argv) < 2:
-        print("Usage: python generate_outbound_firefox.py <csv_file> [limit]")
-        print("Example: python generate_outbound_firefox.py contacts.csv 10")
+        print("Usage: python generate_outbound_firefox.py <source> [limit]")
+        print("Examples:")
+        print("  python generate_outbound_firefox.py contacts.csv 10")
+        print("  python generate_outbound_firefox.py ccai 5")
         sys.exit(1)
 
-    csv_file = sys.argv[1]
+    source = sys.argv[1]
     min_successful = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 
-    asyncio.run(generate_outbound_emails(csv_file, min_successful))
+    asyncio.run(generate_outbound_emails(source, min_successful))
