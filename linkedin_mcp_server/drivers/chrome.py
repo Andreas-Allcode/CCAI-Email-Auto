@@ -74,7 +74,7 @@ def create_chrome_options(config) -> Options:
     chrome_options.add_argument("--window-size=1920,1080")
     chrome_options.add_argument("--disable-blink-features=AutomationControlled")
     chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    chrome_options.add_experimental_option('useAutomationExtension', False)
+    chrome_options.add_experimental_option("useAutomationExtension", False)
     chrome_options.add_argument("--disable-web-security")
     chrome_options.add_argument("--allow-running-insecure-content")
     chrome_options.add_argument("--disable-features=VizDisplayCompositor")
@@ -86,12 +86,12 @@ def create_chrome_options(config) -> Options:
     # Set user agent (configurable with platform-specific default)
     user_agent = config.chrome.user_agent or get_default_user_agent()
     chrome_options.add_argument(f"--user-agent={user_agent}")
-    
+
     # Add stealth preferences
     prefs = {
         "profile.default_content_setting_values.notifications": 2,
         "profile.default_content_settings.popups": 0,
-        "profile.managed_default_content_settings.images": 2
+        "profile.managed_default_content_settings.images": 2,
     }
     chrome_options.add_experimental_option("prefs", prefs)
 
@@ -217,28 +217,26 @@ def login_with_cookie(driver: webdriver.Chrome, cookie: str) -> bool:
 
     try:
         logger.info("Attempting manual cookie authentication...")
-        
+
         # Extract cookie value (remove li_at= prefix if present)
         cookie_value = cookie.replace("li_at=", "")
-        
+
         # Go to LinkedIn first
         driver.get("https://www.linkedin.com")
         time.sleep(2)
-        
+
         # Manually add cookie
-        driver.add_cookie({
-            'name': 'li_at',
-            'value': cookie_value,
-            'domain': '.linkedin.com'
-        })
-        
+        driver.add_cookie(
+            {"name": "li_at", "value": cookie_value, "domain": ".linkedin.com"}
+        )
+
         # Navigate to feed to test authentication
         driver.get("https://www.linkedin.com/feed/")
         time.sleep(3)
-        
+
         # Check if authentication worked
         current_url = driver.current_url
-        
+
         if "feed" in current_url:
             logger.info("Manual cookie authentication successful")
             return True
@@ -248,7 +246,7 @@ def login_with_cookie(driver: webdriver.Chrome, cookie: str) -> bool:
         else:
             logger.warning(f"Unexpected page after cookie auth: {current_url}")
             return False
-            
+
     except Exception as e:
         logger.error(f"Manual cookie authentication failed: {e}")
         return False

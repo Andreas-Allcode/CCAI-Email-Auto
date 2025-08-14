@@ -54,6 +54,7 @@ class CCAPIClient:
                 "subject": subject,
                 "title": f"AI Email Campaign - {first_name}",
                 "message": message,
+                "messageType": "HTML",
                 "senderEmail": os.getenv("SENDER_EMAIL"),
                 "replyEmail": os.getenv("SENDER_EMAIL"),
                 "senderName": os.getenv("SENDER_NAME"),
@@ -115,54 +116,36 @@ async def send_ai_emails():
     errors = []
 
     for i, contact in enumerate(contacts, 1):
-        csv_data = contact["csv_data"]
-        email_content = contact["generated_email"]
+        contact_info = contact["contact_info"]
+        email_content = contact["ai_generated_email"]
 
-        print(
-            f"\n📤 Processing {csv_data.get('First Name', 'Unknown')} {csv_data.get('Last Name', '')} ({i}/{len(contacts)})"
-        )
+        # Parse name from contact_info
+        name_parts = contact_info.get("name", "").split(" ", 1)
+        first_name = name_parts[0] if name_parts else "Unknown"
+        last_name = name_parts[1] if len(name_parts) > 1 else ""
 
-        if not csv_data.get("Email"):
+        print(f"\n📤 Processing {first_name} {last_name} ({i}/{len(contacts)})")
+
+        if not contact_info.get("email"):
             print("⚠️  No email address found, skipping")
             continue
 
         try:
-            # Extract subject and body from email content
-            lines = email_content.split("\n")
-            subject_line = next(
-                (line for line in lines if line.startswith("Subject:")), ""
-            )
-            subject = (
-                subject_line.replace("Subject: ", "").strip()
-                if subject_line
-                else "Partnership Opportunity"
-            )
+            # Extract subject from email content
+            if email_content.startswith("**Subject:"):
+                subject_end = email_content.find("**", 11)
+                subject = email_content[11:subject_end].strip()
+                body = email_content[subject_end + 2 :].strip()
+            else:
+                subject = "Partnership Opportunity"
+                body = email_content
 
-            # Find body (after subject and any empty lines)
-            body_start = 0
-            for idx, line in enumerate(lines):
-                if line.startswith("Subject:"):
-                    body_start = idx + 1
-                    break
-
-            # Skip empty lines after subject
-            while body_start < len(lines) and not lines[body_start].strip():
-                body_start += 1
-
-            body = "\n".join(lines[body_start:]).strip()
-
-            # Add signature with phone number
-            if not body.endswith("\n"):
-                body += "\n"
-            body += f"\n\nBest regards,\n{os.getenv('SENDER_NAME', 'Andreas')}\n(415) 890-6431"
-
-            first_name = csv_data.get("First Name", "").strip()
-            last_name = csv_data.get("Last Name", "").strip()
+            # The email is already in HTML format, use it as is
 
             email_result = await ccai_client.send_email(
                 first_name=first_name,
                 last_name=last_name,
-                to_email=csv_data["Email"],
+                to_email=contact_info["email"],
                 subject=subject,
                 message=body,
             )
@@ -176,7 +159,7 @@ async def send_ai_emails():
 
         except Exception as e:
             print(f"❌ Error processing email: {e}")
-            errors.append(f"{csv_data.get('First Name', 'Unknown')}: {e}")
+            errors.append(f"{first_name}: {e}")
 
         # Small delay between requests
         await asyncio.sleep(0.5)

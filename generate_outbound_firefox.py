@@ -5,6 +5,7 @@ import asyncio
 import json
 import csv
 import time
+import random
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.common.by import By
@@ -75,7 +76,7 @@ def scrape_linkedin_firefox(driver, linkedin_url):
     return profile_data
 
 
-async def generate_outbound_emails(csv_file, limit=None):
+async def generate_outbound_emails(csv_file, min_successful=3):
     """Generate AI outbound emails from CSV using Firefox + Bedrock Nova."""
 
     print("🦊 Firefox LinkedIn + Bedrock Nova Email Generator")
@@ -100,10 +101,10 @@ async def generate_outbound_emails(csv_file, limit=None):
         if not contacts:
             raise Exception("Could not read CSV with any encoding")
 
-        if limit:
-            contacts = contacts[:limit]
-
+        # Shuffle contacts to get random selection
+        random.shuffle(contacts)
         print(f"📊 Loaded {len(contacts)} contacts from {csv_file}")
+        print(f"🎯 Target: Find at least {min_successful} successful LinkedIn profiles")
 
     except Exception as e:
         print(f"❌ Error reading CSV: {e}")
@@ -121,10 +122,12 @@ async def generate_outbound_emails(csv_file, limit=None):
 
         ai_generator = AIEmailGenerator()
         results = []
+        processed_count = 0
 
-        for i, contact in enumerate(contacts, 1):
+        for contact in contacts:
+            processed_count += 1
             print(
-                f"\n📤 Contact {i}/{len(contacts)}: {contact.get('First Name', 'Unknown')}"
+                f"\n📤 Contact {processed_count}: {contact.get('First Name', 'Unknown')} (Success: {len(results)}/{min_successful})"
             )
 
             try:
@@ -136,6 +139,16 @@ async def generate_outbound_emails(csv_file, limit=None):
 
                 # Scrape LinkedIn profile
                 profile_data = scrape_linkedin_firefox(driver, linkedin_url)
+
+                # Check if scraping was successful (not just fallback data)
+                if (
+                    profile_data.get("name") == "Name not found"
+                    or profile_data.get("company") == "Company not found"
+                    or profile_data.get("job_title") == "Title not found"
+                ):
+                    print("⚠️ LinkedIn scraping failed, skipping...")
+                    continue
+
                 print(
                     f"✅ Scraped: {profile_data.get('name')} at {profile_data.get('company')}"
                 )
@@ -170,13 +183,24 @@ async def generate_outbound_emails(csv_file, limit=None):
                 results.append(result)
                 print(f"✅ Generated email for {result['contact_info']['name']}")
 
+                # Check if we've reached our target
+                if len(results) >= min_successful:
+                    print(
+                        f"🎯 Target reached! Found {len(results)} successful profiles"
+                    )
+                    break
+
             except Exception as e:
                 print(f"❌ Error processing contact: {e}")
 
             # Delay between contacts
-            if i < len(contacts):
-                print("⏳ Waiting 3 seconds...")
-                await asyncio.sleep(3)
+            print("⏳ Waiting 3 seconds...")
+            await asyncio.sleep(3)
+
+            # Safety check to avoid infinite loop
+            if processed_count >= len(contacts):
+                print(f"⚠️ Reached end of CSV with {len(results)} successful profiles")
+                break
 
         # Save results
         output_file = "ai_gmail_outbound_results.json"
@@ -184,9 +208,11 @@ async def generate_outbound_emails(csv_file, limit=None):
             json.dump(results, f, indent=2)
 
         print("\n🎉 Email generation completed!")
-        print(f"✅ Generated {len(results)} emails")
+        print(
+            f"✅ Generated {len(results)} emails from {processed_count} contacts processed"
+        )
         print(f"💾 Saved to: {output_file}")
-        print("📧 Run: python send_outbound_emails.py to send them")
+        print("📧 Run: uv run send_outbound_emails.py to send them")
 
         input("Press Enter to close Firefox...")
         driver.quit()
@@ -204,6 +230,6 @@ if __name__ == "__main__":
         sys.exit(1)
 
     csv_file = sys.argv[1]
-    limit = int(sys.argv[2]) if len(sys.argv) > 2 else None
+    min_successful = int(sys.argv[2]) if len(sys.argv) > 2 else 3
 
-    asyncio.run(generate_outbound_emails(csv_file, limit))
+    asyncio.run(generate_outbound_emails(csv_file, min_successful))

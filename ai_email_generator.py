@@ -237,6 +237,7 @@ class AIEmailGenerator:
         for selector in selectors:
             try:
                 from selenium.webdriver.common.by import By
+
                 elements = driver.find_elements(By.CSS_SELECTOR, selector)
                 for element in elements:
                     try:
@@ -345,14 +346,13 @@ Subject: [compelling subject line - no HTML tags]
 
 [email body in HTML format with proper <p> tags]
 
-Thanks,
-
-{sender_name}
-{sender_title}
-{sender_company}: {sender_company_url}
-LinkedIn Profile: {sender_linkedin}
-{sender_phone}
-101 Montgomery Street
+Thanks,<br>
+{sender_name}<br>
+{sender_title}<br>
+{sender_company}: {sender_company_url}<br>
+LinkedIn Profile: {sender_linkedin}<br>
+{sender_phone}<br>
+101 Montgomery Street<br>
 San Francisco, CA 94104"""
 
         try:
